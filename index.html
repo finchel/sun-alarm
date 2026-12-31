@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#DCE4EA">
+<title>Windowsill Sun Alarm</title>
+<style>
+  :root {
+    --overcast: #DCE4EA;
+    --glass: #F6F9FB;
+    --ink: #0B1B2C;
+    --slate: #3B4E60;
+    --line: #9FB0BE;
+    --sun: #FFCB05;
+    --fault: #A3161B;
+    --condensed: "sans-serif-condensed", "Roboto Condensed", "Avenir Next Condensed", "HelveticaNeue-CondensedBold", "Arial Narrow", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--overcast);
+    color: var(--ink);
+    font: 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 7.5rem env(safe-area-inset-left);
+    transition: background-color .4s;
+  }
+  body.is-sun { background: var(--sun); }
+  .page { max-width: 34rem; margin: 0 auto; padding: 1rem; }
+  h1 { font: 700 1.5rem/1.2 var(--condensed); margin: 0 0 .75rem; }
+  h2 { font: 700 1.375rem/1.2 var(--condensed); margin: 0 0 .75rem; }
+  p { margin: 0 0 .75rem; }
+  p:last-child { margin-bottom: 0; }
+
+  /* Heat note */
+  .heat { background: var(--ink); color: #fff; padding: 1rem; border-radius: 4px; }
+  .heat strong { display: block; color: var(--sun); font: 700 1.25rem/1.25 var(--condensed); margin-bottom: .35rem; }
+
+  /* How to run */
+  details.run { margin-top: .5rem; background: var(--glass); border-radius: 4px; }
+  details.run summary { padding: .85rem 1rem; font-weight: 600; cursor: pointer; min-height: 3rem; }
+  .run-body { padding: 0 1rem 1rem; }
+  .run-body h3 { font-size: 1.0625rem; margin: 1rem 0 .25rem; }
+  .run-body ol { margin: 0; padding-left: 1.3rem; }
+  .run-body li { margin-bottom: .35rem; overflow-wrap: anywhere; }
+  code { font-size: .9375rem; background: var(--overcast); padding: .1em .3em; border-radius: 3px; overflow-wrap: anywhere; }
+
+  /* The window: fills with light as the reading climbs */
+  .window-wrap { margin: 1.25rem 0 1.5rem; scroll-margin-top: .5rem; }
+  .window {
+    position: relative; overflow: hidden; isolation: isolate;
+    background: var(--glass);
+    border: 6px solid var(--ink); border-bottom: 0;
+    height: clamp(19rem, 56vh, 25rem);
+    padding: 1rem;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .sill { height: 18px; background: var(--ink); margin: 0 -8px; border-radius: 0 0 4px 4px; }
+  .light { position: absolute; inset: 0; z-index: -1; background: var(--sun); transform: scaleY(0); transform-origin: bottom; transition: transform .35s linear; }
+  .is-sun .light { transform: scaleY(1) !important; }
+  .trigger-line { position: absolute; left: 76%; right: 0; z-index: -1; border-top: 3px dashed var(--ink); }
+  .status { font: 700 clamp(2.25rem, 11vw, 3.1rem)/1 var(--condensed); margin: 0; }
+  .detail { font-weight: 600; margin: .4rem 0 0; max-width: 34ch; }
+  .is-blocked .status { color: var(--fault); }
+  .reading { display: flex; align-items: baseline; gap: .5rem; white-space: nowrap; }
+  .reading b { font: 700 clamp(5rem, 27vw, 8.5rem)/.85 var(--condensed); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .reading b.long { font-size: clamp(3.75rem, 19vw, 6rem); }
+  .reading span { font-size: 1.25rem; font-weight: 600; }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: .85rem 0 0; }
+  .facts div { min-width: 0; }
+  .facts dt { font-size: .9375rem; color: var(--ink); }
+  .facts dd { margin: 0; font: 700 1.5rem/1.15 var(--condensed); font-variant-numeric: tabular-nums; }
+
+  /* Controls */
+  section { background: var(--glass); border-radius: 4px; padding: 1rem; margin-bottom: .75rem; }
+  button {
+    font: 600 1.0625rem/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 3.25rem; padding: .6rem 1rem; border-radius: 4px;
+    border: 2px solid var(--ink); background: transparent; color: var(--ink);
+    cursor: pointer; touch-action: manipulation;
+  }
+  button[aria-pressed="true"], button.solid { background: var(--ink); color: #fff; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.plain { border-color: transparent; text-decoration: underline; text-underline-offset: 3px; padding: .5rem; min-height: 2.75rem; }
+  :focus-visible { outline: 3px solid #0B62D6; outline-offset: 3px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .wide { width: 100%; }
+  .note { color: var(--slate); font-size: 1rem; margin: .75rem 0 0; }
+  .note.warn { color: var(--ink); border-left: 6px solid var(--sun); padding-left: .75rem; }
+  .field { margin: 0 0 1.25rem; }
+  .field:last-child { margin-bottom: 0; }
+  .field-top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.25rem; }
+  .field label { font-weight: 600; }
+  .field output { font: 700 1.25rem/1 var(--condensed); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  input[type="range"] { width: 100%; height: 2.75rem; margin: 0; accent-color: var(--ink); cursor: pointer; touch-action: pan-y; }
+  input[type="number"] {
+    font: 700 1.375rem/1 var(--condensed); width: 7.5rem; height: 3rem; padding: 0 .6rem; text-align: right;
+    border: 2px solid var(--ink); border-radius: 4px; background: #fff; color: var(--ink);
+  }
+  .check { display: flex; gap: .85rem; align-items: flex-start; padding: .6rem 0; cursor: pointer; }
+  .check input { flex: none; width: 1.75rem; height: 1.75rem; margin: 0; accent-color: var(--ink); }
+  .check b { display: block; font-weight: 600; }
+  .check small { display: block; font-size: 1rem; color: var(--slate); }
+  .camera-row { display: flex; gap: .85rem; align-items: center; margin-top: .85rem; }
+  .camera-row video { width: 7.5rem; height: 5.6rem; object-fit: cover; background: var(--ink); border-radius: 3px; flex: none; }
+  .camera-row p { margin: 0 0 .25rem; }
+  .log { list-style: none; margin: 0; padding: 0; }
+  .log li { display: grid; grid-template-columns: 5.5rem 1fr; gap: .5rem; padding: .55rem 0; border-top: 1px solid var(--line); }
+  .log time { font-variant-numeric: tabular-nums; color: var(--slate); }
+  .log .hit { font-weight: 700; }
+  .section-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: .5rem; }
+  .section-top h2 { margin: 0; }
+
+  /* Always reachable actions */
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--glass); border-top: 3px solid var(--ink); padding: .65rem 1rem calc(.65rem + env(safe-area-inset-bottom)); z-index: 5; }
+  .bar-in { max-width: 32rem; margin: 0 auto; display: grid; grid-template-columns: 1.6fr 1fr; gap: .5rem; }
+  .bar button { min-height: 3.75rem; font-size: 1.1875rem; }
+  #stopBtn { grid-column: 1 / -1; background: var(--fault); border-color: var(--fault); color: #fff; font-size: 1.5rem; min-height: 4.5rem; }
+
+  @media (min-width: 54rem) {
+    .page { max-width: 66rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.5rem; align-items: start; }
+    .top { grid-column: 1 / -1; }
+    .window-wrap { position: sticky; top: 1rem; }
+    .controls { margin-top: 1.25rem; }
+  }
+  @media (max-width: 23.5rem) {
+    .reading { flex-wrap: wrap; column-gap: .5rem; }
+    .reading b.long { font-size: 16vw; }
+    .facts dd { font-size: 1.1875rem; }
+    .trigger-line { left: 86%; }
+  }
+  @media (max-height: 30rem) {
+    .window { height: 16.5rem; padding: .75rem 1rem; }
+    .reading b, .reading b.long { font-size: 5rem; }
+    .bar button, #stopBtn { min-height: 3.25rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="top">
+    <h1>Windowsill sun alarm</h1>
+
+    <div class="heat" role="note">
+      <strong>Your phone can overheat on a windowsill</strong>
+      <p>Direct sun through glass heats a phone fast, and a running camera and screen add to it. Unplug the charger, take off the case, and collect the phone soon after the alarm. If it feels hot or shows a temperature warning, move it to shade and let it cool.</p>
+      <p>Cooler setup: keep the phone in the shade and point its rear camera at a sheet of white paper where the sun will land.</p>
+    </div>
+
+    <details class="run" id="runGuide">
+      <summary>How to run this page on your phone</summary>
+      <div class="run-body">
+        <p id="contextNote" class="note warn" hidden></p>
+        <p>Browsers only allow the camera, light sensor and wake lock on a secure address: <code>https://</code> or <code>http://localhost</code>. Opening the file directly (<code>file://</code>) or through your computer's network address (such as <code>http://192.168.1.20</code>) usually gets them blocked.</p>
+        <h3>Easiest: any HTTPS host</h3>
+        <ol>
+          <li>Upload this one file to a static host such as GitHub Pages, Netlify or Cloudflare Pages.</li>
+          <li>Open the <code>https://</code> address on your phone. Readings stay on the phone; this page sends nothing.</li>
+        </ol>
+        <h3>Android with a USB cable</h3>
+        <ol>
+          <li>In this file's folder on your computer, run <code>python3 -m http.server 8000</code></li>
+          <li>With USB debugging on, run <code>adb reverse tcp:8000 tcp:8000</code></li>
+          <li>On the phone, open <code>http://localhost:8000/sun-alarm.html</code></li>
+          <li>The cable also charges the phone, which adds heat. Unplug it once the page has loaded, and don't reload.</li>
+        </ol>
+        <h3>To try the light sensor in Chrome on Android</h3>
+        <ol>
+          <li>Open <code>chrome://flags/#enable-generic-sensor-extra-classes</code></li>
+          <li>Set it to Enabled, relaunch Chrome, and return here. It is off by default, so camera mode is the usual route.</li>
+        </ol>
+        <p style="margin-top:.75rem">Keep this page open and on screen. Phones pause web pages when the screen locks or you switch apps, and a paused page cannot sound the alarm.</p>
+      </div>
+    </details>
+  </div>
+
+  <div class="window-wrap" id="windowWrap">
+    <div class="window">
+      <div class="light" id="light"></div>
+      <div class="trigger-line" id="triggerLine"></div>
+      <div>
+        <p class="status" id="status" role="status">Waiting</p>
+        <p class="detail" id="detail">Choose a sensor below to start.</p>
+      </div>
+      <div>
+        <div class="reading"><b id="reading">--</b><span id="unit">lux</span></div>
+        <dl class="facts">
+          <div><dt>Trigger</dt><dd id="factTrigger">--</dd></div>
+          <div><dt>Peak</dt><dd id="factPeak">--</dd></div>
+          <div><dt>Alarm</dt><dd id="factArm">Off</dd></div>
+        </dl>
+      </div>
+    </div>
+    <div class="sill"></div>
+  </div>
+
+  <div class="controls">
+    <section>
+      <h2>Sensor</h2>
+      <div class="pair">
+        <button id="luxBtn" aria-pressed="false">Use Light Sensor</button>
+        <button id="camBtn" aria-pressed="false">Use Camera Brightness</button>
+      </div>
+      <p class="note" id="sensorNote"></p>
+      <div class="camera-row" id="cameraRow" hidden>
+        <video id="video" muted playsinline autoplay aria-label="Live camera view for aiming"></video>
+        <div>
+          <p id="exposureNote"></p>
+          <button class="plain" id="flipBtn">Switch camera</button>
+        </div>
+      </div>
+      <div class="pair" style="margin-top:.75rem">
+        <button class="plain" id="peakBtn">Reset peak</button>
+        <button class="plain" id="offBtn" disabled>Stop sensor</button>
+      </div>
+      <canvas id="canvas" width="64" height="48" hidden></canvas>
+    </section>
+
+    <section>
+      <h2>Sunlight trigger</h2>
+      <div class="field">
+        <div class="field-top">
+          <label for="thrNum">Trigger level (<span id="thrUnit">lux</span>)</label>
+          <input type="number" id="thrNum" inputmode="numeric" min="1">
+        </div>
+        <input type="range" id="thrRange" min="0" max="1000" aria-label="Trigger level slider">
+      </div>
+      <div class="field">
+        <div class="field-top"><label for="margin">Calibration margin</label><output id="marginOut"></output></div>
+        <input type="range" id="margin" min="10" max="200" step="5">
+      </div>
+      <button class="solid wide" id="calBtn" disabled>Calibrate Current Level</button>
+      <p class="note" id="calNote">Do this while it is cloudy, with the phone in its final position. The trigger is set above the current level by the margin.</p>
+    </section>
+
+    <section>
+      <h2>Timing</h2>
+      <div class="field">
+        <div class="field-top"><label for="hold">Light must hold for</label><output id="holdOut"></output></div>
+        <input type="range" id="hold" min="1" max="30">
+      </div>
+      <div class="field">
+        <div class="field-top"><label for="ring">Ring for up to</label><output id="ringOut"></output></div>
+        <input type="range" id="ring" min="5" max="300" step="5">
+      </div>
+      <div class="field">
+        <div class="field-top"><label for="cool">Cooldown after an alarm</label><output id="coolOut"></output></div>
+        <input type="range" id="cool" min="0" max="60">
+      </div>
+      <label class="check"><input type="checkbox" id="repeat"><span><b>Ring again after each cooldown</b><small>Off: one alarm each time the sun comes out.</small></span></label>
+    </section>
+
+    <section>
+      <h2>Alert</h2>
+      <div class="field">
+        <div class="field-top"><label for="vol">Alarm volume</label><output id="volOut"></output></div>
+        <input type="range" id="vol" min="5" max="100" step="5">
+      </div>
+      <p class="note" style="margin:0 0 .5rem">Phone media volume also applies, so use Test Alarm to check it.</p>
+      <label class="check"><input type="checkbox" id="vib"><span><b>Vibrate</b><small id="vibNote">Pulses along with the sound.</small></span></label>
+      <label class="check"><input type="checkbox" id="wake"><span><b>Keep screen awake</b><small id="wakeNote">Needed for monitoring: a locked phone pauses this page.</small></span></label>
+    </section>
+
+    <section>
+      <div class="section-top"><h2>Log</h2><button class="plain" id="clearBtn">Clear log</button></div>
+      <ol class="log" id="log"></ol>
+      <p class="note" id="logEmpty" style="margin-top:0">No alarms yet. Each one is listed here with its time and reading.</p>
+    </section>
+  </div>
+</main>
+
+<div class="bar"><div class="bar-in">
+  <button class="solid" id="armBtn" aria-pressed="false">Arm alarm</button>
+  <button id="testBtn">Test Alarm</button>
+  <button id="stopBtn" hidden>Stop alarm</button>
+</div></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const STORE = 'windowsill-sun-alarm-v1';
+
+  // ---------- Modes ----------
+  // Lux spans a huge range, so its slider and window fill use a log scale (10 to 100,000).
+  const MODES = {
+    lux: {
+      unit: 'lux', min: 10, max: 100000, minStep: 100,
+      toPos: v => clamp((Math.log10(Math.max(v, 10)) - 1) / 4, 0, 1),
+      fromPos: p => { const v = 10 ** (1 + p * 4); const m = 10 ** (Math.floor(Math.log10(v)) - 1); return Math.round(v / m) * m; }
+    },
+    camera: {
+      unit: 'of 255', min: 1, max: 255, minStep: 15,
+      toPos: v => clamp(v / 255, 0, 1),
+      fromPos: p => Math.max(1, Math.round(p * 255))
+    }
+  };
+
+  // ---------- Settings (remembered on this phone when storage is available) ----------
+  const cfg = {
+    mode: 'lux', thr: { lux: 10000, camera: 150 }, margin: { lux: 50, camera: 25 },
+    hold: 5, ring: 60, cool: 5, repeat: false, vol: 80, vib: true, wake: true, facing: 'environment'
+  };
+  let log = [];
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE) || '{}');
+    if (s.cfg) {
+      for (const k in cfg) if (typeof s.cfg[k] === typeof cfg[k]) {
+        cfg[k] = typeof cfg[k] === 'object' ? { ...cfg[k], ...s.cfg[k] } : s.cfg[k];
+      }
+      if (!MODES[cfg.mode]) cfg.mode = 'lux';
+    }
+    if (Array.isArray(s.log)) log = s.log.slice(0, 40);
+  } catch (e) { /* storage blocked: run with defaults */ }
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ cfg, log })); } catch (e) {} };
+
+  // ---------- Live state ----------
+  let source = 'off';          // off | starting | running | blocked
+  let blockedWhy = '';
+  let value = null, peak = null;
+  let runId = 0;               // guards against late async results from an earlier start
+  let armed = false, calibrating = false;
+  let aboveSince = null, belowSince = null, sun = false, alerted = false;
+  let cooldownUntil = 0;
+  let ringing = null;          // null | 'alarm' | 'test'
+  let ringEndsAt = 0, lastTick = Date.now(), hiddenAt = null;
+
+  const M = () => MODES[cfg.mode];
+  const thr = () => cfg.thr[cfg.mode];
+  const release = () => thr() * 0.92;   // small gap below the trigger so flicker does not flip the state
+  const fmt = v => v == null ? '--' : Math.round(v).toLocaleString('en-US');
+  const withUnit = v => `${fmt(v)} ${M().unit}`;
+
+  function setReading(v) {
+    if (!Number.isFinite(v)) return;
+    value = v;
+    if (!calibrating) peak = peak == null ? v : Math.max(peak, v);
+  }
+  function resetDetection() { aboveSince = belowSince = null; sun = false; alerted = false; }
+
+  function block(why) {
+    const wasWatching = source === 'running' && armed;
+    stopHardware();
+    source = 'blocked'; blockedWhy = why; value = null;
+    resetDetection();
+    if (wasWatching) { addLog('Sensor stopped: ' + why); sensorLostTone(); }
+    paint();
+  }
+
+  // ---------- Light sensor ----------
+  let sensor = null;
+  async function startLux() {
+    const id = begin('lux');
+    if (!window.isSecureContext) return block('This address is not secure. Use HTTPS or localhost (see "How to run this page").');
+    if (!('AmbientLightSensor' in window)) return block('This browser does not offer the light sensor. Use Camera Brightness instead.');
+    try {
+      const p = await navigator.permissions.query({ name: 'ambient-light-sensor' });
+      if (id !== runId) return;
+      if (p.state === 'denied') return block('Light sensor permission is denied. Allow it in site settings, or use Camera Brightness.');
+    } catch (e) { /* permission name unknown here: let the sensor itself decide */ }
+    try {
+      sensor = new AmbientLightSensor({ frequency: 4 });
+      sensor.addEventListener('reading', () => {
+        if (id !== runId) return;
+        source = 'running';
+        setReading(sensor.illuminance);
+      });
+      sensor.addEventListener('error', e => {
+        if (id !== runId) return;
+        const n = e.error && e.error.name;
+        block(n === 'NotAllowedError' ? 'The browser refused access to the light sensor. Use Camera Brightness instead.'
+          : n === 'NotReadableError' ? 'No readable light sensor on this device. Use Camera Brightness instead.'
+          : `The light sensor failed (${n || 'unknown error'}). Use Camera Brightness instead.`);
+      });
+      sensor.start();
+      setTimeout(() => {
+        if (id === runId && source === 'starting') block('The light sensor started but sent no readings. Use Camera Brightness instead.');
+      }, 5000);
+    } catch (e) {
+      block(e.name === 'SecurityError' ? 'The light sensor is blocked by this page\'s security policy. Open the page directly, not inside another page.'
+        : `The light sensor could not start (${e.name}). Use Camera Brightness instead.`);
+    }
+  }
+
+  // ---------- Camera ----------
+  const video = $('video');
+  const ctx2d = $('canvas').getContext('2d', { willReadFrequently: true });
+  let stream = null, track = null, sampleTimer = null;
+  let lastFrameTime = -1, lastFreshAt = 0, exposureLocked = false;
+
+  async function startCamera() {
+    const id = begin('camera');
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return block('The browser only allows the camera over HTTPS or localhost (see "How to run this page").');
+    }
+    try {
+      // Small, slow video keeps heat and battery use down.
+      const s = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: cfg.facing }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 10 } }
+      });
+      if (id !== runId) { s.getTracks().forEach(t => t.stop()); return; }
+      stream = s; track = s.getVideoTracks()[0];
+      track.addEventListener('ended', () => { if (id === runId) block('The camera was stopped by the phone or another app.'); });
+      video.srcObject = s;
+      await video.play();
+      if (id !== runId) return;
+    } catch (e) {
+      if (id !== runId) return;
+      return block({
+        NotAllowedError: 'Camera permission is denied. Allow it in the browser\'s site settings, then try again.',
+        NotFoundError: 'No camera was found on this device.',
+        NotReadableError: 'Another app is using the camera. Close it, then try again.'
+      }[e.name] || `The camera could not start (${e.name}).`);
+    }
+    lastFrameTime = -1; lastFreshAt = Date.now();
+    sampleTimer = setInterval(sampleCamera, 500);
+    await settleExposure(id);
+    if (id !== runId) return;
+    peak = null;
+    source = 'running';
+    sampleCamera();
+    paint();
+  }
+
+  function frameLuma() {
+    const { width: w, height: h } = ctx2d.canvas;
+    ctx2d.drawImage(video, 0, 0, w, h);
+    const d = ctx2d.getImageData(0, 0, w, h).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    return sum / (w * h);
+  }
+  function sampleCamera() {
+    if (document.hidden || !track || video.readyState < 2) return;
+    // A muted track means the phone has stopped delivering pictures, even if the video clock keeps running.
+    if (!track.muted && video.currentTime !== lastFrameTime) {
+      lastFrameTime = video.currentTime; lastFreshAt = Date.now();
+      try { setReading(frameLuma()); } catch (e) { block('The camera image could not be read.'); }
+    }
+  }
+
+  // Phone cameras darken themselves as light rises, which would hide the sun from an average-brightness
+  // reading. Where the browser allows it, find a mid-range exposure for the current light and lock it.
+  async function settleExposure(id) {
+    exposureLocked = false;
+    const live = () => id === runId && track;
+    try {
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      const modes = caps.exposureMode || [];
+      if (!modes.includes('manual')) { await wait(1500); return; }
+      if (modes.includes('continuous')) await track.applyConstraints({ advanced: [{ exposureMode: 'continuous' }] });
+      await wait(1800);
+      if (!live()) return;
+      const now = track.getSettings();
+      const tr = caps.exposureTime, ir = caps.iso;
+      let time = tr && Number.isFinite(now.exposureTime) ? now.exposureTime : null;
+      let iso = ir && Number.isFinite(now.iso) ? now.iso : null;
+      const apply = () => {
+        const set = { exposureMode: 'manual' };
+        if (time != null) set.exposureTime = time = clamp(time, tr.min, tr.max);
+        if (iso != null) set.iso = iso = clamp(iso, ir.min, ir.max);
+        return track.applyConstraints({ advanced: [set] });
+      };
+      await apply();
+      for (let i = 0; i < 6; i++) {
+        await wait(700);
+        if (!live()) return;
+        const y = frameLuma();
+        if ((y >= 70 && y <= 140) || time == null) break;
+        // Pixel values are gamma-encoded, so convert the gap to a ratio of real light.
+        const want = clamp((100 / Math.max(y, 4)) ** 2.2, 1 / 16, 16);
+        const target = time * want;
+        time = clamp(target, tr.min, tr.max);
+        if (iso != null && Math.abs(target / time - 1) > 0.05) iso = clamp(iso * target / time, ir.min, ir.max);
+        await apply();
+      }
+      exposureLocked = track.getSettings().exposureMode === 'manual';
+    } catch (e) {
+      exposureLocked = false;
+      try { if (live()) await track.applyConstraints({ advanced: [{ exposureMode: 'continuous' }] }); } catch (e2) {}
+    }
+  }
+
+  // ---------- Start and stop ----------
+  function begin(mode) {
+    stopHardware();
+    calibrating = false;
+    cfg.mode = mode; save();
+    source = 'starting'; value = peak = null;
+    resetDetection(); syncControls(); paint();
+    if (cfg.wake) requestWake();
+    return runId;
+  }
+  function stopHardware() {
+    runId++;
+    if (sensor) { try { sensor.stop(); } catch (e) {} sensor = null; }
+    clearInterval(sampleTimer);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = track = null; video.srcObject = null;
+  }
+  const startMode = m => m === 'camera' ? startCamera() : startLux();
+
+  // ---------- Calibration ----------
+  async function calibrate() {
+    if (source !== 'running' || calibrating) return;
+    const id = runId, mode = cfg.mode;
+    calibrating = true; resetDetection();
+    $('calNote').textContent = 'Measuring the current light. Keep the phone still.';
+    paint();
+    if (mode === 'camera') await settleExposure(id);
+    const seen = [];
+    for (let i = 0; i < 12 && id === runId; i++) { await wait(250); if (value != null) seen.push(value); }
+    if (id !== runId) return;
+    calibrating = false;
+    seen.sort((a, b) => a - b);
+    const base = seen[Math.floor(seen.length / 2)];
+    if (base == null) return;
+    let note;
+    if (mode === 'camera' && base > 215) {
+      note = `The view is already almost white (${fmt(base)} of 255), so sunlight could not raise it much. Trigger left at ${fmt(thr())}. Aim at something darker and calibrate again.`;
+    } else {
+      const raised = Math.max(base * (1 + cfg.margin[mode] / 100), base + M().minStep);
+      cfg.thr[mode] = Math.round(clamp(raised, M().min, mode === 'camera' ? 245 : M().max));
+      note = `Current level ${withUnit(base)}. Trigger set to ${fmt(thr())}.`;
+      if (mode === 'lux' && base > 20000) note += ' That level is typical of direct sun, so calibrate again when it is cloudy.';
+      if (mode === 'camera' && base < 12) note += ' The view is almost black, so check that nothing covers the lens.';
+    }
+    peak = value;
+    $('calNote').textContent = note;
+    save(); syncControls(); paint();
+  }
+
+  // ---------- Detection: runs four times a second ----------
+  function tick() {
+    const now = Date.now();
+    if (now - lastTick > 3000) aboveSince = belowSince = null;   // page was frozen: do not count that time
+    lastTick = now;
+
+    if (ringing && now >= ringEndsAt) stopRinging();
+    if (source === 'running' && cfg.mode === 'camera' && !document.hidden && now - lastFreshAt > 5000) {
+      block('The camera stopped sending pictures.');
+    }
+    if (source === 'running' && value != null && !calibrating && !document.hidden) {
+      if (!sun) {
+        belowSince = null;
+        if (value >= thr()) { if (aboveSince == null) aboveSince = now; }
+        else if (value < release()) aboveSince = null;
+        if (aboveSince != null && now - aboveSince >= cfg.hold * 1000) { sun = true; alerted = false; }
+      } else {
+        if (value < release()) { if (belowSince == null) belowSince = now; } else belowSince = null;
+        if (belowSince != null && now - belowSince >= cfg.hold * 1000) resetDetection();
+      }
+      if (sun && armed && ringing !== 'alarm' && now >= cooldownUntil && (!alerted || cfg.repeat)) fire();
+    }
+    paint();
+  }
+  function fire() {
+    alerted = true;
+    addLog(`Sun detected at ${withUnit(value)} (trigger ${fmt(thr())})`, true);
+    startRinging('alarm', cfg.ring);
+  }
+
+  // ---------- Sound ----------
+  let ac = null, master = null, voice = null, ringTimer = null;
+  function wakeAudio() {
+    try {
+      if (!ac) {
+        // On iPhone this asks for playback audio, which the silent switch does not mute.
+        try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+        ac = new (window.AudioContext || window.webkitAudioContext)();
+        master = ac.createDynamicsCompressor();
+        master.connect(ac.destination);
+      }
+      if (ac.state !== 'running') ac.resume().catch(() => {});
+    } catch (e) { ac = null; }
+  }
+  function note(freq, at, len, level, type) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(level, at + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    o.connect(g); g.connect(voice);
+    o.start(at); o.stop(at + len + 0.05);
+  }
+  function chime() {
+    if (cfg.vib && navigator.vibrate) { try { navigator.vibrate([250, 120, 250, 120, 400]); } catch (e) {} }
+    if (!ac || ac.state !== 'running') { wakeAudio(); return; }
+    const t = ac.currentTime + 0.03;
+    // Rising major arpeggio in the 1 to 2.6 kHz range, where phone speakers are loudest.
+    [1046.5, 1318.5, 1568, 2093].forEach((f, i) => {
+      note(f, t + i * 0.16, 0.55, 0.5, 'triangle');
+      note(f * 2.01, t + i * 0.16, 0.22, 0.12, 'sine');
+      note(f, t + i * 0.16, 0.12, 0.12, 'square');
+    });
+  }
+  function startRinging(kind, seconds) {
+    stopRinging(true);
+    wakeAudio();
+    ringing = kind; ringEndsAt = Date.now() + seconds * 1000;
+    if (ac) { voice = ac.createGain(); voice.gain.value = cfg.vol / 100; voice.connect(master); }
+    chime();
+    ringTimer = setInterval(chime, 1350);
+    paint();
+    if (kind === 'test' && ac && ac.state !== 'running') setTimeout(() => { if (ringing === 'test') chime(); }, 150);
+  }
+  function stopRinging(silent) {
+    if (!ringing) return;
+    const was = ringing;
+    ringing = null;
+    clearInterval(ringTimer);
+    if (voice && ac) { const v = voice; v.gain.setTargetAtTime(0, ac.currentTime, 0.02); setTimeout(() => v.disconnect(), 300); voice = null; }
+    if (navigator.vibrate) { try { navigator.vibrate(0); } catch (e) {} }
+    if (was === 'alarm') cooldownUntil = Date.now() + cfg.cool * 60000;
+    if (!silent) paint();
+  }
+  // Two low notes: monitoring has failed, as opposed to sun detected.
+  function sensorLostTone() {
+    if (!ac || ac.state !== 'running') return;
+    stopRinging(true);
+    voice = ac.createGain(); voice.gain.value = cfg.vol / 100; voice.connect(master);
+    note(520, ac.currentTime + 0.05, 0.5, 0.5, 'triangle');
+    note(390, ac.currentTime + 0.5, 0.8, 0.5, 'triangle');
+  }
+
+  // ---------- Wake lock ----------
+  let lock = null, wakeText = '';
+  async function requestWake() {
+    if (!('wakeLock' in navigator) || lock || document.hidden) return;
+    try {
+      lock = await navigator.wakeLock.request('screen');
+      wakeText = 'On. The screen will stay lit.';
+      lock.addEventListener('release', () => { lock = null; if (cfg.wake) wakeText = 'Paused by the phone. It resumes when you return to this page.'; paintWake(); });
+      if (!cfg.wake) lock.release();
+    } catch (e) { lock = null; wakeText = 'The phone refused, often because of low battery. Set a long screen timeout instead.'; }
+    paintWake();
+  }
+  function paintWake() {
+    $('wakeNote').textContent = !('wakeLock' in navigator) ? 'Not available here. Set a long screen timeout in phone settings instead.'
+      : cfg.wake && wakeText ? wakeText : 'Needed for monitoring: a locked phone pauses this page.';
+  }
+
+  // ---------- Log ----------
+  function addLog(text, hit) {
+    log.unshift({ t: Date.now(), text, hit: !!hit });
+    log.length = Math.min(log.length, 40);
+    save(); paintLog();
+  }
+  function paintLog() {
+    $('logEmpty').hidden = log.length > 0;
+    $('clearBtn').hidden = log.length === 0;
+    $('log').replaceChildren(...log.map(e => {
+      const li = document.createElement('li'), tm = document.createElement('time'), sp = document.createElement('span');
+      const d = new Date(e.t);
+      const clock = d.toLocaleTimeString('en-GB');
+      tm.dateTime = d.toISOString();
+      tm.textContent = d.toDateString() === new Date().toDateString() ? clock
+        : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + clock;
+      sp.textContent = e.text; if (e.hit) sp.className = 'hit';
+      li.append(tm, sp); return li;
+    }));
+  }
+
+  // ---------- Painting ----------
+  const put = (id, t) => { const el = $(id); if (el.textContent !== t) el.textContent = t; };
+  function describe(now) {
+    if (ringing === 'alarm') return ac && ac.state === 'running' ? 'The alarm is ringing.' : 'Sound is blocked by the browser. Tap anywhere to allow it.';
+    if (source === 'blocked') return blockedWhy;
+    if (source === 'off') return 'Choose a sensor below to start.';
+    if (source === 'starting') return cfg.mode === 'camera' ? 'Starting the camera and setting exposure.' : 'Starting the light sensor.';
+    if (calibrating) return 'Calibrating. Keep the phone still.';
+    const left = cooldownUntil - now;
+    const cool = left > 0 ? `Cooldown: ${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')} left.` : '';
+    if (sun) return !armed ? 'The alarm is off, so it will not ring.' : cool || 'Alarm given. It re-arms when the light drops.';
+    if (aboveSince != null) return `Bright for ${Math.min(cfg.hold, Math.floor((now - aboveSince) / 1000))} of ${cfg.hold} seconds.`;
+    if (cfg.mode === 'camera' && value != null && value < 8) return 'The view is almost black. Is something covering the lens?';
+    if (!armed) return 'Measuring. Arm the alarm when you are ready.';
+    return cool || 'Armed. Watching for sunlight.';
+  }
+  function paint() {
+    const now = Date.now(), blocked = source === 'blocked';
+    document.body.classList.toggle('is-sun', sun);
+    document.body.classList.toggle('is-blocked', blocked);
+    put('status', blocked ? 'Sensor Blocked' : sun ? 'Sun Detected' : 'Waiting');
+    put('detail', describe(now));
+    const txt = fmt(value);
+    put('reading', txt); $('reading').classList.toggle('long', txt.length > 5);
+    put('unit', M().unit);
+    put('factTrigger', fmt(thr())); put('factPeak', fmt(peak)); put('factArm', armed ? 'Armed' : 'Off');
+    $('light').style.transform = `scaleY(${value == null ? 0 : M().toPos(value)})`;
+    $('triggerLine').style.bottom = `${M().toPos(thr()) * 100}%`;
+
+    const active = source === 'running' || source === 'starting';
+    $('luxBtn').setAttribute('aria-pressed', active && cfg.mode === 'lux');
+    $('camBtn').setAttribute('aria-pressed', active && cfg.mode === 'camera');
+    $('offBtn').disabled = !active;
+    $('calBtn').disabled = source !== 'running' || calibrating || value == null;
+    put('calBtn', calibrating ? 'Calibrating' : 'Calibrate Current Level');
+    $('flipBtn').disabled = source === 'starting' || calibrating;
+    $('cameraRow').hidden = !(active && cfg.mode === 'camera');
+    put('exposureNote', `${cfg.facing === 'environment' ? 'Rear' : 'Front'} camera. ` + (source === 'starting' || calibrating ? 'Setting exposure.'
+      : exposureLocked ? 'Exposure locked.' : 'Exposure is automatic.'));
+
+    const noteEl = $('sensorNote');
+    const auto = source === 'running' && cfg.mode === 'camera' && !exposureLocked && !calibrating;
+    noteEl.classList.toggle('warn', auto);
+    put('sensorNote', auto ? 'This camera cannot lock its exposure, so it darkens itself as light rises and may miss the sun. Shine a bright torch on the scene for 10 seconds: if the score does not stay above the trigger, do not rely on this phone.'
+      : cfg.mode === 'camera' && active ? 'Calibrate again whenever you restart the camera or move the phone. Pictures are measured on the phone and never saved or sent.'
+      : 'AmbientLightSensor' in window ? 'The light sensor is usually beside the front camera, so keep the screen side facing the light.'
+      : 'This browser does not offer the light sensor, so use the camera.');
+
+    $('armBtn').hidden = $('testBtn').hidden = !!ringing;
+    $('stopBtn').hidden = !ringing;
+    put('stopBtn', ringing === 'test' ? 'Stop test' : 'Stop alarm');
+    put('armBtn', armed ? 'Disarm alarm' : 'Arm alarm');
+    $('armBtn').setAttribute('aria-pressed', armed);
+  }
+
+  // ---------- Controls ----------
+  function syncControls() {
+    const m = M();
+    $('thrNum').max = m.max; $('thrNum').value = thr();
+    $('thrRange').value = Math.round(m.toPos(thr()) * 1000);
+    $('thrRange').setAttribute('aria-valuetext', withUnit(thr()));
+    $('thrUnit').textContent = cfg.mode === 'lux' ? 'lux' : '0 to 255';
+    $('margin').value = cfg.margin[cfg.mode]; $('marginOut').textContent = `+${cfg.margin[cfg.mode]}%`;
+    for (const k of ['hold', 'ring', 'cool', 'vol']) $(k).value = cfg[k];
+    $('holdOut').textContent = `${cfg.hold} s`;
+    $('ringOut').textContent = cfg.ring < 60 ? `${cfg.ring} s` : `${Math.floor(cfg.ring / 60)} min${cfg.ring % 60 ? ` ${cfg.ring % 60} s` : ''}`;
+    $('coolOut').textContent = cfg.cool ? `${cfg.cool} min` : 'None';
+    $('volOut').textContent = `${cfg.vol}%`;
+    for (const k of ['repeat', 'vib', 'wake']) $(k).checked = cfg[k];
+  }
+  function setThreshold(v) {
+    cfg.thr[cfg.mode] = Math.round(clamp(v, M().min, M().max));
+    aboveSince = null; save();
+  }
+  $('thrRange').addEventListener('input', e => { setThreshold(M().fromPos(e.target.value / 1000)); $('thrNum').value = thr(); e.target.setAttribute('aria-valuetext', withUnit(thr())); paint(); });
+  $('thrNum').addEventListener('change', e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) setThreshold(v); syncControls(); paint(); });
+  $('margin').addEventListener('input', e => { cfg.margin[cfg.mode] = +e.target.value; save(); syncControls(); });
+  for (const k of ['hold', 'ring', 'cool', 'vol']) $(k).addEventListener('input', e => {
+    cfg[k] = +e.target.value; save(); syncControls();
+    if (k === 'vol' && voice) voice.gain.value = cfg.vol / 100;
+  });
+  $('repeat').addEventListener('change', e => { cfg.repeat = e.target.checked; save(); });
+  $('vib').addEventListener('change', e => { cfg.vib = e.target.checked; save(); if (cfg.vib && navigator.vibrate) navigator.vibrate(120); });
+  $('wake').addEventListener('change', e => { cfg.wake = e.target.checked; save(); if (cfg.wake) requestWake(); else if (lock) lock.release(); paintWake(); });
+
+  $('luxBtn').addEventListener('click', () => { wakeAudio(); startLux(); });
+  $('camBtn').addEventListener('click', () => { wakeAudio(); startCamera(); });
+  $('flipBtn').addEventListener('click', () => { cfg.facing = cfg.facing === 'environment' ? 'user' : 'environment'; save(); startCamera(); });
+  $('offBtn').addEventListener('click', () => {
+    stopHardware(); calibrating = false; source = 'off'; value = null; resetDetection();
+    if (armed) { armed = false; addLog('Sensor stopped and alarm disarmed'); }
+    if (lock) lock.release();
+    paint();
+  });
+  $('peakBtn').addEventListener('click', () => { peak = value; paint(); });
+  $('calBtn').addEventListener('click', calibrate);
+  $('clearBtn').addEventListener('click', () => { log = []; save(); paintLog(); });
+  $('testBtn').addEventListener('click', () => startRinging('test', 4));
+  $('stopBtn').addEventListener('click', () => stopRinging());
+  $('armBtn').addEventListener('click', () => {
+    armed = !armed;
+    cooldownUntil = 0;
+    if (armed) {
+      wakeAudio(); resetDetection();
+      if (cfg.wake) requestWake();
+      if (source === 'off' || source === 'blocked') startMode(cfg.mode);
+      $('windowWrap').scrollIntoView({ block: 'start' });
+    }
+    paint();
+  });
+  document.addEventListener('pointerdown', () => { if (ac && ac.state !== 'running') wakeAudio(); });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    aboveSince = belowSince = null; lastTick = lastFreshAt = Date.now();
+    if (hiddenAt && armed && source === 'running') {
+      const s = Math.round((Date.now() - hiddenAt) / 1000);
+      if (s >= 3) addLog(`Not monitoring for ${s < 90 ? s + ' s' : Math.round(s / 60) + ' min'}: page was in the background`);
+    }
+    hiddenAt = null;
+    if (cfg.wake && (source === 'running' || armed)) requestWake();
+    if (ac && ac.state !== 'running') wakeAudio();
+  });
+
+  // ---------- First paint ----------
+  if (!('vibrate' in navigator)) { $('vib').disabled = true; cfg.vib = false; $('vibNote').textContent = 'Not available in this browser.'; }
+  if (!('wakeLock' in navigator)) $('wake').disabled = true;
+  if (!window.isSecureContext || location.protocol === 'file:' || location.protocol === 'content:') {
+    $('runGuide').open = true; $('contextNote').hidden = false;
+    $('contextNote').textContent = window.isSecureContext
+      ? 'You opened this as a local file. The camera and sensor may be blocked, so use one of the options below.'
+      : 'This address is not secure, so the camera and sensor are blocked. Use one of the options below.';
+  }
+  if (!('AmbientLightSensor' in window)) cfg.mode = 'camera';
+  syncControls(); paintWake(); paintLog(); paint();
+  setInterval(tick, 250);
+})();
+</script>
+</body>
+</html>
